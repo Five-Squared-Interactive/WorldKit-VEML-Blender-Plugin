@@ -9,6 +9,8 @@ from ..operators.open_my_world import _viewer_url
 from ..operators import sign_in as sign_in_op
 from ..operators.save_as_my_world import _ingest_command, _resolve_token
 from ..properties import deploy_command, lookdev_sky
+from ..operators.open_in_webverse import _import_viewer_url
+from ..properties import open_in_webverse as open_in_webverse_share
 from ..utils import node_runtime
 
 
@@ -81,6 +83,21 @@ class VEML_PT_scene_panel(bpy.types.Panel):
             box.prop(veml, "background_color")
         elif veml.background_type == 'PANORAMA':
             box.prop(veml, "background_panorama")
+
+        # Open in WebVerse: the file itself goes to the browser, which
+        # converts it. Nothing to set here beyond the viewer in the
+        # preferences; the panel says why the button is off when it is.
+        layout.separator()
+        box = layout.box()
+        box.label(text="Open in WebVerse", icon='URL')
+        open_error = open_in_webverse_share.validate_open_inputs(_import_viewer_url(context), bpy.data.filepath)
+        if open_error:
+            box.label(text=open_error, icon='INFO')
+        else:
+            box.label(text="Saves the file and opens it in WebVerse.", icon='INFO')
+        row = box.row()
+        row.enabled = open_error is None
+        row.operator("veml.open_in_webverse", icon='URL')
 
         # Save as My World
         layout.separator()

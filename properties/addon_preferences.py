@@ -53,6 +53,16 @@ class VEMLAddonPreferences(bpy.types.AddonPreferences):
         default=site_defaults.default_viewer_url() or DEFAULT_VIEWER_URL,
     )
 
+    import_viewer_url: bpy.props.StringProperty(
+        name="Open in WebVerse Address",
+        description=(
+            "Where Open in WebVerse opens the saved file: a WebVerse page, which "
+            "fetches the file from this computer and converts it. A packaged build "
+            "fills this in; empty, the Viewer Address is used"
+        ),
+        default=site_defaults.default_import_viewer_url(),
+    )
+
     # Signing in is OAuth 2.1 with this add-on as a public client. The names
     # are new on purpose: Blender keeps a saved preference across upgrades,
     # and a value saved for an older sign-in would otherwise beat these.

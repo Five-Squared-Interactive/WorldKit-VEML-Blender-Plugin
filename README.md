@@ -47,10 +47,24 @@ with no install and no account.
 
 That is the configuration. No path to paste, no CLI to install separately.
 
+### Open in WebVerse
+
+The short way: save the .blend and press **Open in WebVerse** (Properties
+editor > Scene tab > **VEML World**, a box that is closed until you click
+it). The add-on saves the file, serves it and the images it uses from this
+computer under an address nobody can guess, and opens the browser on the
+WebVerse page set in the add-on preferences (**Open in WebVerse Address**,
+filled in by the downloaded build; a source checkout falls back to the
+**Viewer Address**), which fetches the file and converts it there. The first
+time, the browser asks whether that page may reach this computer; allow it
+once. Nothing is installed beyond the add-on, and nothing is uploaded until
+you press Publish in the viewer.
+
 ### Build a world
 
 1. Open your scene and save the .blend.
-2. **View3D > sidebar > VEML > Save as My World**.
+2. **Properties editor > Scene tab > VEML World > Save as My World** (the
+   VEML World box is closed until you click it).
 3. The report names the folder it wrote and where a visitor arrives, e.g.
    `Deployed to C:\worlds\lobby (entry point: veml_spawn camera "Arrival")`.
 

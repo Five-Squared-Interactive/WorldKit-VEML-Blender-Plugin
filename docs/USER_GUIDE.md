@@ -259,6 +259,26 @@ Nothing to set: Save as My World carries both.
 Not yet carried: a speaker that follows a moving parent, and sounds that play
 once or on a trigger.
 
+### Baked light
+
+Light you bake in Blender is carried too, so fixed lamps cost nothing to draw
+and the materials stay sharp under it.
+
+1. Give the model a second UV map with no overlapping faces. It must be
+   second in the mesh's list of UV maps.
+2. Make an image whose name starts with `lightmap`. Tick **32-bit Float** if
+   any light is brighter than white.
+3. Add an Image Texture node holding that image to each material, select it,
+   and leave it unconnected. Bake with Bake Type **Diffuse**, **Direct** and
+   **Indirect** on, **Color** off.
+4. Pack the image (or save it beside the .blend) and save.
+
+Save as My World then publishes the picture beside the model. To use an image
+with another name, set the custom property `veml_lightmap` on the material to
+the image's name. A material whose mesh has no second UV map, or whose image
+cannot be found, is published without baked light, with a warning that says
+which.
+
 ---
 
 ## Object Properties
