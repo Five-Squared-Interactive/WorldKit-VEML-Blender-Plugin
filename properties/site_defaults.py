@@ -40,6 +40,11 @@ def default_viewer_url():
     return _value("VIEWER_URL")
 
 
+def default_import_viewer_url():
+    """The page a packaged build's Open in WebVerse opens the saved file in, or ""."""
+    return _value("IMPORT_VIEWER_URL")
+
+
 def default_authorize_url():
     """The identity provider's OAuth authorize address a packaged build signs in at, or ""."""
     return _value("AUTHORIZE_URL")
