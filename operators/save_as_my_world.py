@@ -1,99 +1,59 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
+# "Save as My World": writes the open scene to a folder as a world, and,
+# when a publish address is set, uploads that folder there.
 #
+# Saving needs no account and no connection. Publishing happens only on
+# this press, only with an address in the panel, and only while Blender's
+# online access is on; every reason it cannot proceed is found before
+# anything is written or sent. The rules live in the bpy-free modules under
+# properties/, so they are checked without Blender.
 #
-# "Save as My World": saves the open .blend, then hands it to
-# veml-ingest's own --deploy invocation — the same bare command
-# corpus/README.md records. No pipeline knowledge is duplicated here: this
-# operator saves the file and shells out; veml-ingest stays the single
-# owner of what a world is. Command construction lives in the bpy-free
-# properties/deploy_command.py (as entry_point.py is) so CI checks the
-# argv/validation rules without a Blender install.
+# The export is done by a second Blender on a copy of the scene
+# (exporters/world_exporter.py). Pressed in the interface, the operator is
+# modal: Blender stays usable while materials bake, the status bar says
+# where the work is, and Esc cancels it. Called from a script it waits.
 
 import os
-import subprocess
 import uuid
 import webbrowser
 
 import bpy
 
-#: Written as constants because the report is assembled from them and a
-#: literal escape has been mangled by tooling more than once.
-NEWLINE = chr(10)
-EXITED = "(veml-ingest exited %d)"
-
-from ..properties import deploy_command, sign_in_flow, site_defaults
+from .. import addon
+from ..exporters import world_exporter
+from ..properties import deploy_command, net, publish_client, sign_in_flow, site_defaults
 from . import sign_in as sign_in_op
-from ..properties.addon_preferences import ADDON_PACKAGE
 from .open_my_world import _viewer_url
-
-def _addon_dir():
-    """This add-on's own directory - operators/ is one level inside it."""
-    return deploy_command.addon_dir_from(__file__)
-
-
-def _ingest_command(context):
-    entry = context.preferences.addons.get(ADDON_PACKAGE)
-    preference = "" if entry is None else entry.preferences.ingest_command
-    return deploy_command.resolve_ingest_command(preference, _addon_dir())
 
 
 def _resolve_token(context):
-    """Which credential publishes, where it came from, and whether that is a trap.
+    """Which credential publishes, where it came from, and whether the two sources disagree.
 
-    The environment variable WINS over the stored preference: someone who
-    deliberately keeps credentials out of config files should not also
-    have to remember to blank the preference field, and a scripted Blender
-    depends on it.
-
-    The losing case is never silent, though. With a Sign In button next to the preference, a stale variable turns
-    that button into a liar - so when both are set and differ, the panel
-    says which one is being used.
+    The environment variable wins over the stored preference, and when both
+    are set and differ the panel says which one is used. Reads only what is
+    stored: the panel calls this while drawing, and drawing never connects.
     """
+    prefs = addon.preferences(context)
     return deploy_command.resolve_publish_token(
         os.environ.get(deploy_command.PUBLISH_TOKEN_VAR, ""),
-        _stored_token(context),
+        "" if prefs is None else getattr(prefs, "publish_token", ""),
     )
 
 
-def _stored_token(context):
-    """The stored access token, as it is. Never the network.
-
-    This runs inside the panel's draw(), which fires on every interface
-    event and must stay fast. A token near its end with a refresh token
-    beside it has its renewal kicked onto a background thread here; the
-    renewed tokens land through the add-on's timer, and the next redraw
-    sees them. The environment variable is untouched by this: it still wins
-    in _resolve_token, as documented.
-    """
-    entry = context.preferences.addons.get(ADDON_PACKAGE)
-    if entry is None:
-        return ""
-    prefs = entry.preferences
-    if getattr(prefs, "refresh_token", "") and sign_in_flow.needs_refresh(getattr(prefs, "token_expires_at", 0) or None):
-        sign_in_op.renew_in_background(prefs)
-    return getattr(prefs, "publish_token", "")
-
-
 def _renew_before_publish(context):
-    """On the press only: a token near its end is renewed before it goes out.
+    """On the press only: a stored token near its end is renewed before it goes out.
 
-    Synchronous, because the person has just pressed a button that starts a
-    multi-second export anyway, and one bounded request is the honest cost
-    of not starting an upload with a token that dies mid-way. Takes a
-    redraw's background renewal first rather than asking twice. Returns an
-    error sentence when the endpoint could not be reached - the tokens are
-    kept, the publish does not start - or None.
+    One bounded request, made because the person has just asked to publish.
+    Returns an error sentence when the token address could not be reached
+    (the tokens are kept and the publish does not start), or None.
     """
     if os.environ.get(deploy_command.PUBLISH_TOKEN_VAR, ""):
         return None
-    prefs = _preferences(context)
+    prefs = addon.preferences(context)
     if prefs is None:
         return None
-    pending_error = sign_in_op.finish_renewal(prefs)
-    if pending_error:
-        print("[veml] " + pending_error)
     stored = {
         "access": getattr(prefs, "publish_token", ""),
         "refresh": getattr(prefs, "refresh_token", ""),
@@ -106,63 +66,43 @@ def _renew_before_publish(context):
     )
     if session["state"] == "renewed":
         sign_in_op.store_tokens(prefs, session["access"], session["refresh"], session["expires_at"])
-        print("[veml] publish token renewed")
     elif session["state"] == "signed_out":
         sign_in_op.clear_tokens(prefs)
-        print("[veml] signed out: " + session.get("reason", ""))
     elif session["state"] == "unreachable":
-        return "Could not reach the token endpoint (%s). Your sign-in is kept; try again in a moment." % session.get("reason", "")
+        return "Could not reach the token address (%s). Your sign-in is kept; try again in a moment." % session.get("reason", "")
     return None
 
 
-def _publish_token(context):
-    """Just the credential, for callers that do not need to explain it."""
-    return _resolve_token(context)[0]
+def _room(veml):
+    """The room the document declares, from the panel's Synchronization fields, or None.
 
-
-def _room_args(veml):
-    """The panel's Synchronization fields as --sync/--session.
-
-    Only when synchronization is enabled AND the type is `worldsync`: the
-    ingest's --sync declares that type, and the panel's other value (`vss`,
-    the legacy server path) belongs to the direct exporter, not to the
-    button. The session name is the human-readable one if given, else the
-    id; blank lets the ingest default it to the title.
+    Only when synchronization is on, its type is `worldsync`, and there is
+    an address: the panel's, else the one the build supplies. A scene with
+    no session name gets one of its own, kept on the scene so every save
+    meets in the same room.
     """
     if not veml.sync_enabled or veml.sync_type.strip() != "worldsync":
-        return {}
-    # An empty address is the build's rendezvous: a new scene is a
-    # room by default, and a source-checkout build names none, so it stays
-    # solo there.
+        return None
     address = veml.sync_address.strip() or site_defaults.default_sync_address()
     if not address:
-        return {}
+        return None
     session = veml.sync_session.strip() or veml.sync_id.strip()
     if not session:
-        # A room of its own, made once and kept on the scene: republishing
-        # stays in the same room, and two worlds that share a title never
-        # share a room. "Publish as New World" clears it.
         session = f"room-{uuid.uuid4().hex[:16]}"
         veml.sync_id = session
-    return {"sync_address": address, "sync_session": session}
+    return {"type": "worldsync", "address": address, "id": "main", "session": session}
 
 
-def _entry_point_line(stdout):
-    """Pull the ingest report's entry-point source line, if present."""
-    for line in stdout.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("entry point:"):
-            return stripped
-    return None
-
-
-def _warning_lines(stderr):
-    """Every `warning:`/`warning (blender):` line ingest prints."""
-    return [line.strip() for line in stderr.splitlines() if line.strip().lower().startswith("warning")]
+def _title(veml):
+    if veml.deploy_title.strip():
+        return veml.deploy_title.strip()
+    if bpy.data.filepath:
+        return os.path.splitext(os.path.basename(bpy.data.filepath))[0]
+    return veml.title or "Untitled World"
 
 
 class VEML_OT_save_as_my_world(bpy.types.Operator):
-    """Save the scene and deploy it as a world via veml-ingest --deploy"""
+    """Write this scene to a folder as a world. With a Publish To address, also upload it there"""
     bl_idname = "veml.save_as_my_world"
     bl_label = "Save as My World"
     bl_options = {'REGISTER'}
@@ -174,19 +114,23 @@ class VEML_OT_save_as_my_world(bpy.types.Operator):
         if error:
             cls.poll_message_set(error)
             return False
+        if _active is not None:
+            cls.poll_message_set("A world is already being saved. Press Esc to cancel it.")
+            return False
         return True
 
-    def execute(self, context):
+    def _ready(self, context):
+        """None when the save may start; otherwise the set to return, everything already reported."""
         veml = context.scene.veml_scene_properties
         error = deploy_command.validate_deploy_inputs(bpy.data.filepath, veml.deploy_dir)
         if error:
             self.report({'ERROR'}, error)
             return {'CANCELLED'}
-
-        # Publishing is optional, and every reason it cannot proceed is found
-        # BEFORE the file is saved and a process is spawned.
-        # A new press supersedes any notice from the last sign-in,
-        # and a token near its end is renewed now, before it goes out.
+        if not veml.publish_endpoint:
+            return None
+        if not net.online():
+            self.report({'ERROR'}, net.OFFLINE_MESSAGE + " To save the world to a folder only, clear Publish To.")
+            return {'CANCELLED'}
         sign_in_op.clear_notice()
         unreachable = _renew_before_publish(context)
         if unreachable:
@@ -195,13 +139,14 @@ class VEML_OT_save_as_my_world(bpy.types.Operator):
         token, source, conflict = _resolve_token(context)
         error = deploy_command.validate_publish_inputs(veml.publish_endpoint, token)
         if error:
-            # Ask at the moment of need: a missing or expired token
-            # starts the sign-in here and finishes THIS publish when the token
-            # arrives, rather than sending the person to the preferences.
-            if veml.publish_endpoint and deploy_command.token_needs_sign_in(token):
-                prefs = _preferences(context)
+            # A missing or expired token starts the sign-in here and
+            # finishes this publish when the token arrives.
+            if deploy_command.token_needs_sign_in(token):
                 started = sign_in_op.start_sign_in(
-                    prefs, then="publish", run_publish=lambda: _publish_now(context), open_browser=webbrowser.open
+                    addon.preferences(context),
+                    then="publish",
+                    run_publish=lambda: _publish_later(context),
+                    open_browser=webbrowser.open,
                 )
                 if started:
                     self.report({'ERROR'}, error + " " + started)
@@ -210,132 +155,166 @@ class VEML_OT_save_as_my_world(bpy.types.Operator):
                 return {'FINISHED'}
             self.report({'ERROR'}, error)
             return {'CANCELLED'}
-        if conflict and veml.publish_endpoint:
-            # Not a refusal - the publish is fine and the variable winning is
-            # the documented rule. But someone who just signed in is entitled
-            # to know their new token is not the one going out.
+        if conflict:
             self.report(
                 {'WARNING'},
                 f"publishing with the token from {source}; the add-on preferences hold a different one",
             )
+        return None
 
-        # The add-on carries the world builder but not a Node runtime.
-        # Say which piece is missing, before saving or spawning anything.
-        if _ingest_command(context) == deploy_command.NODE_MISSING:
-            self.report({'ERROR'}, deploy_command.NODE_MISSING_MESSAGE)
+    def execute(self, context):
+        """From a script: start the export, wait for it, and finish."""
+        refused = self._ready(context)
+        if refused is not None:
+            return refused
+        if _run_publish_for_test is not None:
+            return _run_publish_for_test(context)
+        job, error = _start(context)
+        if job is None:
+            self.report({'ERROR'}, error)
             return {'CANCELLED'}
+        job.wait()
+        return _finish(context, job, self)
 
-        return _publish_now(context, self)
+    def invoke(self, context, event):
+        """From the interface: start the export and stay out of the way until it is done."""
+        global _active
+        refused = self._ready(context)
+        if refused is not None:
+            return refused
+        if _run_publish_for_test is not None:
+            return _run_publish_for_test(context)
+        job, error = _start(context)
+        if job is None:
+            self.report({'ERROR'}, error)
+            return {'CANCELLED'}
+        self._job = job
+        _active = job
+        self._timer = context.window_manager.event_timer_add(0.25, window=context.window)
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def _leave(self, context):
+        global _active
+        _active = None
+        context.window_manager.event_timer_remove(self._timer)
+        context.workspace.status_text_set(None)
+
+    def modal(self, context, event):
+        if event.type == 'ESC':
+            self._job.cancel()
+            self._leave(context)
+            self.report({'INFO'}, "Save as My World was cancelled. Nothing was written.")
+            return {'CANCELLED'}
+        if event.type != 'TIMER':
+            return {'PASS_THROUGH'}
+        if self._job.running():
+            context.workspace.status_text_set("Save as My World: %s. Esc cancels" % self._job.progress())
+            return {'PASS_THROUGH'}
+        self._leave(context)
+        return _finish(context, self._job, self)
+
+    def cancel(self, context):
+        # Blender is closing, or the window went away, with the export running.
+        self._job.cancel()
+        self._leave(context)
 
 
-def _preferences(context):
-    entry = context.preferences.addons.get(ADDON_PACKAGE)
-    return None if entry is None else entry.preferences
+#: The export the interface is waiting on, or None. One at a time.
+_active = None
 
-
-#: The check replaces this to prove the continuation runs without spawning.
+#: A check replaces this to see that a sign-in's continuation runs.
 _run_publish_for_test = None
 
 
-def _publish_now(context, op=None):
-    """Save and run the deploy/publish. op reports when called from the operator; the continuation has none."""
+def _start(context):
+    """(job, None), or (None, why the export could not start)."""
+    veml = context.scene.veml_scene_properties
+    world_dir = bpy.path.abspath(deploy_command.effective_world_dir(veml.deploy_dir, bpy.data.filepath))
+    try:
+        return world_exporter.ExportJob(
+            context, world_dir, _title(veml), _room(veml), ship_viewport_sky=not veml.no_lookdev_sky
+        ), None
+    except Exception as err:
+        return None, "The export could not be started: %s" % err
+
+
+def _publish_later(context):
+    """After a sign-in the publish button started: export without blocking Blender, then publish."""
     if _run_publish_for_test is not None:
         return _run_publish_for_test(context)
+    job, error = _start(context)
+    if job is None:
+        print("[veml] error: " + error)
+        return
 
+    def poll():
+        if job.running():
+            return 0.5
+        _finish(context, job, None)
+        return None
+
+    bpy.app.timers.register(poll, first_interval=0.5)
+
+
+def _finish(context, job, op=None):
+    """Write the world from a finished export, then publish it when an address is set.
+
+    `op` reports for the operator; the sign-in continuation has none.
+    """
     def report(kind, text):
         if op is not None:
             op.report({kind}, text)
         else:
-            print("[veml] publish: %s: %s" % (kind.lower(), text))
+            print("[veml] %s: %s" % (kind.lower(), text))
 
     veml = context.scene.veml_scene_properties
-    token = _publish_token(context)
-    bpy.ops.wm.save_mainfile()
-
-    argv = deploy_command.build_deploy_argv(
-            _ingest_command(context),
-            bpy.data.filepath,
-            veml.deploy_dir,
-            veml.deploy_title,
-            publish_endpoint=veml.publish_endpoint,
-            world_id=veml.publish_world_id,
-            no_lookdev_sky=veml.no_lookdev_sky,
-            # The button states who may view every time, so the box is the truth.
-            visibility="restricted" if veml.restricted else "public",
-            viewers=deploy_command.parse_viewers(veml.viewers) if veml.restricted else (),
-            **_room_args(veml),
-        )
-
+    world_dir = job.world_dir
     try:
-        result = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            env=deploy_command.publish_env(os.environ, token),
-        )
-    except OSError as err:
-        report('ERROR', f"could not run '{argv[0]}': {err}")
+        saved = job.finish()
+    except Exception as err:
+        report('ERROR', "The world could not be written to %s: %s" % (world_dir, err))
         return {'CANCELLED'}
-
-    if result.returncode != 0:
-            # The REASON, not a tail. Blender truncates a long operator
-            # report, and the ingest prints its reason last - so a tail puts
-            # the successful part of the run in front of a person and cuts
-            # off the sentence that tells them what to do.
-            # The exit code rides at the END rather than the front: it is
-            # for whoever reports the bug, and it must not be the first
-            # thing between a person and the sentence that helps them.
-        reason = deploy_command.failure_reason(result.stdout, result.stderr)
-        report('ERROR', reason + NEWLINE + EXITED % result.returncode)
-        return {'CANCELLED'}
-
-    for warning in _warning_lines(result.stderr):
+    for warning in saved["warnings"]:
         report('WARNING', warning)
 
-    entry_line = _entry_point_line(result.stdout)
-        # Blank field: the ingest wrote beside the .blend, so name that folder
-        # rather than an empty string.
-    world_dir = deploy_command.effective_world_dir(veml.deploy_dir, bpy.data.filepath)
-
-    # Remember the world, so the NEXT press updates this one rather than
-    # creating another at another address. Only a complete result counts:
-    # a half-read id would point the next press at the wrong world.
-    url, world_id = deploy_command.parse_publish_result(result.stdout)
-    if url and world_id:
-        veml.publish_world_id = world_id
-        # Fill the viewable address in, so "Open in Browser" lights up
-        # without anyone copying a link out of a status bar.
-        veml.world_url = url
-        # And save the file again, so the id is IN the file: the first save
-        # above went out before the publish answered, and a scene closed
-        # without another save would forget its world and publish a new one
-        # at a new address next time. The button is called Save and Publish.
+    published = ""
+    if veml.publish_endpoint:
         try:
-            bpy.ops.wm.save_mainfile()
-        except RuntimeError as err:
-            report('WARNING', "the world's address could not be saved into the file (%s); save the scene before closing it" % err)
-    elif veml.publish_endpoint:
-        # The run was asked to publish and no result came back. It exited
-        # zero, so the world IS deployed locally - say both things.
-        report('WARNING', "no world address came back; the world was deployed locally only")
+            files = publish_client.describe_files(world_dir, saved["files"])
+            result = publish_client.publish(
+                veml.publish_endpoint,
+                _resolve_token(context)[0],
+                files,
+                world_id=veml.publish_world_id,
+                visibility="restricted" if veml.restricted else "public",
+                viewers=deploy_command.parse_viewers(veml.viewers) if veml.restricted else (),
+            )
+        except (publish_client.PublishError, net.Offline) as err:
+            report('ERROR', "%s The world is saved in %s." % (err, world_dir))
+            return {'CANCELLED'}
+        published = result["url"]
+        # Remembered on the scene, so the next press updates this world at
+        # the same address, and "Open in Browser" has an address to open.
+        veml.publish_world_id = result["world_id"]
+        veml.world_url = published
+        # Saved into the file when there is one, so the scene still knows
+        # its world after Blender is closed.
+        if bpy.data.filepath:
+            try:
+                bpy.ops.wm.save_mainfile()
+            except RuntimeError as err:
+                report('WARNING', "the world's address could not be saved into the file (%s); save the scene before closing it" % err)
 
-    # Address or folder, and the entry point either way - and, when the
-    # export warned about something a person must fix, the LAST line is
-    # that warning, because the status bar shows only the last.
-    published = url if (url and world_id) else ""
+    # The status bar shows only the last report, so it carries the address
+    # or folder, where a visitor arrives, and the first thing to fix.
     kind, text = deploy_command.final_report(
-        world_dir, entry_line, published, deploy_command.plain_warnings(result.stdout, result.stderr)
+        world_dir, "entry point: " + saved["entry_source"], published, saved["warnings"]
     )
     report(kind, text)
 
-    # ...and then be there. The report is already filed, so a
-    # viewer that refuses to open cannot cost the person the address.
-    if deploy_command.should_open_after_publish(
-        veml.open_after_publish, _viewer_url(context), published
-    ):
+    if published and deploy_command.should_open_after_publish(veml.open_after_publish, _viewer_url(context), published):
         bpy.ops.veml.open_my_world()
-        # Opening reports "Opened <address>", which would now be the last
-        # line - covering the warning again. Say the warning once more.
         if kind == "WARNING":
             report(kind, text)
     return {'FINISHED'}

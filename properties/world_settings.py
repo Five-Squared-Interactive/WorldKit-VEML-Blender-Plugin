@@ -1,5 +1,6 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """World settings: how a published world behaves, stored on the scene.
 
 The World panel reads and writes the raw scene custom property ``veml_world``,

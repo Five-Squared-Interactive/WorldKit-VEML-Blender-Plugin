@@ -5,10 +5,9 @@ purpose: a world is a document meant to outlive any one tool that makes it,
 and a parallel reference kept beside an exporter drifts from the thing it
 describes.
 
-- **The schema** — `veml-4.0.xsd`. The add-on carries a verified copy and
-  validates every document it emits against it before the world ships. A
-  document that does not validate is not written, so the copy inside the
-  installed add-on is the one your worlds were actually checked against.
+- **The schema** — `veml-4.0.xsd`. The add-on does not carry it and does not
+  validate a document when it writes one. Its own tests check the documents
+  it writes, with every element it can declare, against the schema.
 - **The specification** — the VEML 4.0 draft, where element meaning, profiles
   and the sidecar convention are defined.
 
@@ -17,8 +16,7 @@ published separately; the public VEML repository still carries 3.0:
 
 <https://github.com/Five-Squared-Interactive/VEML>
 
-Until 4.0 is published there, the schema that travels inside this add-on is
-the authoritative copy you can read, and
+Until 4.0 is published there,
 [the add-on's issue tracker](https://github.com/Five-Squared-Interactive/WorldKit-VEML-Blender-Plugin/issues)
 is the place to ask about the format. Publishing 4.0 is tracked work, not an
 oversight we are hoping nobody notices.

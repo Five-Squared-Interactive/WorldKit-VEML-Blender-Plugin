@@ -1,5 +1,5 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 #
 
@@ -7,11 +7,10 @@ import bpy
 
 from ..operators.open_my_world import _viewer_url
 from ..operators import sign_in as sign_in_op
-from ..operators.save_as_my_world import _ingest_command, _resolve_token
-from ..properties import deploy_command, lookdev_sky
+from ..operators.save_as_my_world import _resolve_token
+from ..properties import deploy_command, lookdev_sky, net, site_defaults
 from ..operators.open_in_webverse import _import_viewer_url
 from ..properties import open_in_webverse as open_in_webverse_share
-from ..utils import node_runtime
 
 
 # The World settings, as the panel groups them.
@@ -48,7 +47,7 @@ class VEML_PT_scene_panel(bpy.types.Panel):
 
         # World settings: how the published world behaves. Every field
         # reads and writes the scene's veml_world, which Save as My World
-        # publishes; a field left at its default is not stored at all.
+        # writes into the world; a field left at its default is not stored.
         ws = scene.veml_world_settings
         for title, icon, names in _WORLD_GROUPS:
             layout.separator()
@@ -72,9 +71,8 @@ class VEML_PT_scene_panel(bpy.types.Panel):
             box.prop(veml, "sync_id")
             box.prop(veml, "sync_session")
 
-        # The direct VEML exporter (File > Export) still writes a background of
-        # its own. Save as My World does not use it: the published world takes
-        # its background from the scene's World.
+        # File > Export writes this background. Save as My World does not use
+        # it: that world takes its background from the scene's World.
         layout.separator()
         box = layout.box()
         box.label(text="Background (File > Export only)", icon='WORLD')
@@ -84,110 +82,80 @@ class VEML_PT_scene_panel(bpy.types.Panel):
         elif veml.background_type == 'PANORAMA':
             box.prop(veml, "background_panorama")
 
-        # Open in WebVerse: the file itself goes to the browser, which
-        # converts it. Nothing to set here beyond the viewer in the
-        # preferences; the panel says why the button is off when it is.
-        layout.separator()
-        box = layout.box()
-        box.label(text="Open in WebVerse", icon='URL')
-        open_error = open_in_webverse_share.validate_open_inputs(_import_viewer_url(context), bpy.data.filepath)
-        if open_error:
-            box.label(text=open_error, icon='INFO')
-        else:
-            box.label(text="Saves the file and opens it in WebVerse.", icon='INFO')
-        row = box.row()
-        row.enabled = open_error is None
-        row.operator("veml.open_in_webverse", icon='URL')
-
-        # Save as My World
+        # Save as My World: a folder first. Nothing here needs an account
+        # or a connection until a publish address is filled in.
         layout.separator()
         box = layout.box()
         box.label(text="Save as My World", icon='EXPORT')
         box.prop(veml, "deploy_dir")
-        # Blank is fine, and the panel says where blank goes rather than
-        # leaving the user to find out by pressing the button.
         if not veml.deploy_dir:
             world_dir = deploy_command.default_world_dir(bpy.data.filepath)
             if world_dir:
                 box.label(text=f"Writes to {world_dir}", icon='FILE_FOLDER')
         box.prop(veml, "deploy_title")
-        # Named for what the person sees, not for the flag it sends: "lookdev"
-        # is Blender's word, and someone pressing this button is asking about
-        # the forest behind their world, not about a shading mode. The label
-        # names the file, when a viewport is lit by one.
+        # Named for what the person sees: the label says which file lights
+        # the viewport, when one does.
         sky = lookdev_sky.viewport_sky_name(getattr(context, "screen", None))
         box.prop(veml, "no_lookdev_sky", text=lookdev_sky.checkbox_text(sky))
-        # Publishing — optional. With an address, the same
-        # press uploads the world and hands back a link.
+
+        # Publishing is optional, and off until there is an address.
         box.prop(veml, "publish_endpoint")
-        if veml.publish_endpoint:
+        online = net.online()
+        error = deploy_command.validate_deploy_inputs(bpy.data.filepath, veml.deploy_dir)
+        if not veml.publish_endpoint:
+            box.label(text="Empty: the world is written to the folder and nothing is uploaded.", icon='INFO')
+            if site_defaults.default_publish_endpoint():
+                # What using the build's address means, in the build's own
+                # words when it gave any, shown before the button is pressed.
+                for line in site_defaults.publish_button_lines():
+                    box.label(text=line)
+                box.operator("veml.fill_publish_address", text=site_defaults.publish_button_label())
+        else:
+            box.label(text="The world's files are uploaded to this address when you press the button.", icon='INFO')
             box.prop(veml, "restricted")
             if veml.restricted:
                 box.prop(veml, "viewers")
-        if veml.publish_endpoint and veml.publish_world_id:
-            # The id is the service's, shown but not typed: a hand-edited one
-            # fails at publish time with "that world is not on this service".
-            # Disabling the row also disables the right-click Clear, though,
-            # so the way to stop updating this world is an explicit operator
-            # rather than an instruction nobody can follow.
-            row = box.row(align=True)
-            field = row.row()
-            field.enabled = False
-            field.prop(veml, "publish_world_id")
-            row.operator("veml.publish_as_new_world", text="", icon='X')
-        token, source, conflict = _resolve_token(context)
-        # A sign-in that could not finish its publish says so here, until the
-        # next press.
-        if sign_in_op.notice():
-            box.label(text=sign_in_op.notice(), icon='INFO')
-        error = deploy_command.validate_deploy_inputs(bpy.data.filepath, veml.deploy_dir)
-        if error is None:
-            error = deploy_command.validate_publish_inputs(veml.publish_endpoint, token)
+            if veml.publish_world_id:
+                # The id is the address's own, shown but not typed. The X
+                # is how this scene stops updating that world.
+                row = box.row(align=True)
+                field = row.row()
+                field.enabled = False
+                field.prop(veml, "publish_world_id")
+                row.operator("veml.publish_as_new_world", text="", icon='X')
+            # Only what is stored is read here: drawing never connects.
+            token, source, conflict = _resolve_token(context)
+            if sign_in_op.notice():
+                box.label(text=sign_in_op.notice(), icon='INFO')
+            if not online:
+                box.label(text="Online access is off in Blender, so publishing is unavailable.", icon='ERROR')
+                box.label(text="Preferences > System > Network > Allow Online Access.")
+            else:
+                publish_error = deploy_command.validate_publish_inputs(veml.publish_endpoint, token)
+                if error is None:
+                    error = publish_error
+                if publish_error and deploy_command.token_needs_sign_in(token):
+                    box.operator("veml.sign_in", icon='URL')
+                elif publish_error is None:
+                    if conflict:
+                        box.label(
+                            text=deploy_command.PUBLISH_TOKEN_VAR + " is set and differs from the preference.",
+                            icon='ERROR',
+                        )
+                    line = deploy_command.describe_publish_token(token, source)
+                    if line:
+                        box.label(text=line, icon='CHECKMARK')
+            box.prop(veml, "open_after_publish")
         if error:
             box.label(text=error, icon='ERROR')
-            # Say it where it happens: the fix for a missing or expired
-            # token is one press, here, not a trip to the add-on preferences.
-            if veml.publish_endpoint and deploy_command.token_needs_sign_in(token):
-                box.operator("veml.sign_in", icon='URL')
-        elif veml.publish_endpoint:
-            # No error, so say what WILL happen: which credential goes out,
-            # and how long it has left. A 24-hour token that died overnight
-            # should be visible here, not fifteen seconds into an upload.
-            if conflict:
-                box.label(
-                    text=deploy_command.PUBLISH_TOKEN_VAR + " is set and differs from the preference.",
-                    icon='ERROR',
-                )
-            line = deploy_command.describe_publish_token(token, source)
-            if line:
-                box.label(text=line, icon='CHECKMARK')
-        # An installed add-on with no Node says so here, rather than
-        # letting someone press a button that cannot work.
-        node_missing = _ingest_command(context) == deploy_command.NODE_MISSING
-        if node_missing:
-            box.label(text="Node.js not found — the world builder needs it to run", icon='ERROR')
-            # Offered here rather than left as an instruction: on a platform
-            # with an official build this is one press, and on one without it
-            # there is nothing to press, so say that instead.
-            if node_runtime.platform_key() is not None:
-                box.operator("veml.get_node", icon='IMPORT')
-            else:
-                box.label(text="No official build for this platform — install Node.js yourself", icon='INFO')
-
-        # The press ends in the world rather than with a link to carry
-        # somewhere. Only offered when there is something to publish -
-        # a local deploy has no address to open.
-        if veml.publish_endpoint:
-            box.prop(veml, "open_after_publish")
 
         row = box.row()
-        row.enabled = error is None and not node_missing
+        row.enabled = error is None and (online or not veml.publish_endpoint)
         label = "Save and Publish" if veml.publish_endpoint else "Save as My World"
         row.operator("veml.save_as_my_world", icon='EXPORT', text=label)
 
-        # Open in Browser — the last step of the one-button publish. A
-        # publish fills the address in; a local deploy needs it pasted once,
-        # because only the person running the server knows what it exposes.
+        # Open in Browser: a publish fills the address in; a world on a
+        # person's own server needs it pasted once.
         box.prop(veml, "world_url")
         view_error = deploy_command.validate_view_inputs(_viewer_url(context), veml.world_url)
         if view_error:
@@ -195,3 +163,20 @@ class VEML_PT_scene_panel(bpy.types.Panel):
         row = box.row()
         row.enabled = view_error is None
         row.operator("veml.open_my_world", icon='URL')
+
+        # Optimize in WebVerse: the saved file goes to a page in the
+        # browser, on this computer, which converts and optimizes it there.
+        layout.separator()
+        box = layout.box()
+        box.label(text="Optimize in WebVerse", icon='URL')
+        if not online:
+            box.label(text="Needs Allow Online Access: the page is on the internet.", icon='INFO')
+        else:
+            open_error = open_in_webverse_share.validate_open_inputs(_import_viewer_url(context), bpy.data.filepath)
+            if open_error:
+                box.label(text=open_error, icon='INFO')
+            else:
+                box.label(text="Opens your browser. The page reads this file from this computer.", icon='INFO')
+        row = box.row()
+        row.enabled = online and open_in_webverse_share.validate_open_inputs(_import_viewer_url(context), bpy.data.filepath) is None
+        row.operator("veml.open_in_webverse", icon='URL')

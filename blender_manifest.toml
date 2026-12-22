@@ -1,0 +1,24 @@
+schema_version = "1.0.0"
+
+id = "veml_import_export"
+version = "3.0.0"
+name = "VEML Import/Export"
+tagline = "Save a scene as a VEML world folder, and optionally upload it"
+maintainer = "Five Squared Interactive <info@fivesquaredinteractive.com>"
+type = "add-on"
+
+website = "https://github.com/Five-Squared-Interactive/WorldKit-VEML-Blender-Plugin"
+
+tags = ["Import-Export", "Scene"]
+
+blender_version_min = "4.5.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+copyright = ["2019-2026 Five Squared Interactive"]
+
+[permissions]
+files = "Read and write VEML worlds and their glTF assets on disk"
+network = "Upload a world to the publish address you set, and sign in"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", "/.git/", "/.gitignore"]

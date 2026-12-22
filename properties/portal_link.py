@@ -1,5 +1,6 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The Portal box's rules, deliberately bpy-free.
 
 An object is a portal when it carries the RAW custom property

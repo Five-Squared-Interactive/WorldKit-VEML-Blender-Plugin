@@ -1,5 +1,6 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The World panel's fields: how a published world behaves.
 
 Every field is get/set-backed and stores nothing of its own: it reads and

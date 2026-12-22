@@ -1,5 +1,5 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 #
 #
@@ -16,8 +16,8 @@
 
 import bpy
 
+from .. import addon
 from ..properties import deploy_command
-from ..properties.addon_preferences import ADDON_PACKAGE
 
 
 def _open_url(address):
@@ -35,14 +35,14 @@ def _open_url(address):
 
 def _viewer_url(context):
     """The configured viewer, or "" - which means the world's own address."""
-    entry = context.preferences.addons.get(ADDON_PACKAGE)
-    if entry is None:
+    prefs = addon.preferences(context)
+    if prefs is None:
         return deploy_command.DEFAULT_VIEWER_URL
-    return getattr(entry.preferences, "viewer_url", "") or deploy_command.DEFAULT_VIEWER_URL
+    return getattr(prefs, "viewer_url", "") or deploy_command.DEFAULT_VIEWER_URL
 
 
 class VEML_OT_open_my_world(bpy.types.Operator):
-    """Open this world in the viewer"""
+    """Open this world's address in your web browser"""
     bl_idname = "veml.open_my_world"
     bl_label = "Open in Browser"
     bl_options = {'REGISTER'}

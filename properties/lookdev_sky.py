@@ -1,5 +1,6 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 #
 # Which sky "Ignore Viewport Sky" is about — deliberately bpy-free.
 #

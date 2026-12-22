@@ -1,5 +1,5 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 #
 #
@@ -34,11 +34,11 @@ import json
 import secrets
 import threading
 import time
-import urllib.error
-import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from queue import Empty, Queue
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+
+from . import net
 
 #: RFC 7636 section 4.1: the unreserved characters a verifier is made of.
 _VERIFIER_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
@@ -177,13 +177,8 @@ def validate_sign_in_flow(authorize_url, token_url, client_id, ports, env_token)
 
 
 def _post_form(url, headers, body):
-    """The one outbound request. Returns (status, bytes); an HTTP error is a status, not an exception."""
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=30) as res:
-            return res.status, res.read()
-    except urllib.error.HTTPError as err:
-        return err.code, err.read()
+    """The one outbound request, through the add-on's gate. Returns (status, bytes)."""
+    return net.request("POST", url, headers=headers, body=body, timeout=30)
 
 
 class SignInUnreachable(SignInError):
@@ -204,8 +199,10 @@ def _token_grant(token_url, fields, what, post, now):
     """One form POST to the token endpoint; returns (access, refresh, expires_at).
 
     expires_at is seconds since the epoch, or None when the reply did not say.
-    The tokens are opaque here: stored and sent, never cracked.
+    The tokens are opaque here: stored and sent, never cracked. Raises
+    net.Offline, before anything is sent, while online access is off.
     """
+    net.require_online()
     headers = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
     body = urlencode(fields).encode("ascii")
     try:
