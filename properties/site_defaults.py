@@ -1,5 +1,5 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 #
 #
@@ -17,6 +17,11 @@
 # `site.py` and every field is empty, which is the open-source default and
 # exactly what a self-hoster wants.
 #
+# The same goes for words. The button that fills in Publish To says what it
+# does in the name of the service a build points at, and that name is the
+# build's to give (`--publish-label`, `--publish-description`); without one
+# the button has plain words that name nobody.
+#
 # So this file is the seam, and it names nothing.
 
 try:  # pragma: no cover - present only in a packaged build
@@ -33,6 +38,46 @@ def _value(name):
 def default_publish_endpoint():
     """The publish service a packaged build points at, or ""."""
     return _value("PUBLISH_ENDPOINT")
+
+
+#: What the button that fills in Publish To is called when a build gives it no name.
+PUBLISH_BUTTON_LABEL = "Use This Build's Publish Address"
+#: What that button's tooltip says when a build gives it no line of its own.
+PUBLISH_BUTTON_DESCRIPTION = (
+    "Put the publish address this build came with into Publish To. "
+    "Publishing there uploads the world and needs a sign-in"
+)
+#: The most a build's label and its line may hold; longer is cut.
+_LABEL_MAX = 48
+_DESCRIPTION_MAX = 200
+#: How wide a line of the description is drawn in the side panel.
+_PANEL_LINE = 48
+
+
+def _one_line(text, most):
+    return " ".join(text.split())[:most].rstrip()
+
+
+def publish_button_label():
+    """What the button that fills in Publish To is called: the build's name for it, or a plain one."""
+    return _one_line(_value("PUBLISH_LABEL"), _LABEL_MAX) or PUBLISH_BUTTON_LABEL
+
+
+def publish_button_description():
+    """The one line that says what using the build's publish address means: the build's, or a plain one."""
+    return _one_line(_value("PUBLISH_DESCRIPTION"), _DESCRIPTION_MAX) or PUBLISH_BUTTON_DESCRIPTION
+
+
+def publish_button_lines():
+    """The build's own line, broken into lines a side panel shows whole; none when the build gave no line."""
+    words = _one_line(_value("PUBLISH_DESCRIPTION"), _DESCRIPTION_MAX).split()
+    lines = []
+    for word in words:
+        if lines and len(lines[-1]) + 1 + len(word) <= _PANEL_LINE:
+            lines[-1] += " " + word
+        else:
+            lines.append(word[:_PANEL_LINE])
+    return lines
 
 
 def default_viewer_url():

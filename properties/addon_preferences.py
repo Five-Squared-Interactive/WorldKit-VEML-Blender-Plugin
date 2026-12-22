@@ -1,45 +1,25 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
-#
-#
-# Addon preferences hold the veml-ingest command the "Save as
-# My World" operator invokes. `bl_idname` is derived from whatever name the
-# addon is actually loaded under (the packaged module name, or a test
-# harness's synthetic alias — see tools/save_as_my_world_check.py), never
-# hardcoded, so `context.preferences.addons[ADDON_PACKAGE]` resolves in
-# both cases.
+# The add-on's preferences: where worlds open, how signing in is reached,
+# and the publish token. Every address is empty unless the build supplied
+# one or a person typed one.
 
 import bpy
 
+from .. import addon
 from . import site_defaults
 
 from .deploy_command import (
-    DEFAULT_INGEST_COMMAND,
     DEFAULT_VIEWER_URL,
     PUBLISH_TOKEN_VAR,
     describe_publish_token,
     resolve_publish_token,
 )
 
-ADDON_PACKAGE = __package__.split(".")[0] if __package__ else __name__
-
 
 class VEMLAddonPreferences(bpy.types.AddonPreferences):
-    bl_idname = ADDON_PACKAGE
-
-    # Left at the default, the add-on runs the ingest it SHIPPED WITH,
-    # then a built CLI in the checkout it was loaded from, then this
-    # name on PATH. Setting this overrides all three.
-    ingest_command: bpy.props.StringProperty(
-        name="Ingest Command",
-        description=(
-            "Command that runs veml-ingest. Leave this alone unless you have a "
-            "reason: an installed add-on already carries its own, and runs it "
-            "with the Node on this machine. Set it to override that"
-        ),
-        default=DEFAULT_INGEST_COMMAND,
-    )
+    bl_idname = addon.PACKAGE
 
     viewer_url: bpy.props.StringProperty(
         name="Viewer Address",
@@ -54,10 +34,10 @@ class VEMLAddonPreferences(bpy.types.AddonPreferences):
     )
 
     import_viewer_url: bpy.props.StringProperty(
-        name="Open in WebVerse Address",
+        name="WebVerse Address",
         description=(
-            "Where Open in WebVerse opens the saved file: a WebVerse page, which "
-            "fetches the file from this computer and converts it. A packaged build "
+            "The web page Optimize in WebVerse opens in your browser. It reads the "
+            "saved file from this computer and converts it there. A packaged build "
             "fills this in; empty, the Viewer Address is used"
         ),
         default=site_defaults.default_import_viewer_url(),
@@ -109,7 +89,7 @@ class VEMLAddonPreferences(bpy.types.AddonPreferences):
     publish_token: bpy.props.StringProperty(
         name="Publish Token",
         description=(
-            "Credential for the publish service. Stored in Blender's user preferences "
+            "Credential for the publish address. Stored in Blender's user preferences "
             "in PLAIN TEXT, like every add-on preference — leave it empty and set "
             f"{PUBLISH_TOKEN_VAR} in the environment instead if that matters to you"
         ),
@@ -138,8 +118,8 @@ class VEMLAddonPreferences(bpy.types.AddonPreferences):
         import os
 
         layout = self.layout
-        layout.prop(self, "ingest_command")
         layout.prop(self, "viewer_url")
+        layout.prop(self, "import_viewer_url")
 
         layout.separator()
         layout.prop(self, "authorize_url")

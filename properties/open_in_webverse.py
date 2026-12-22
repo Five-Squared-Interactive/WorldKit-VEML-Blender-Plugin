@@ -1,5 +1,5 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 #
 # "Open in WebVerse": the saved .blend, handed to the browser.
@@ -31,16 +31,16 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 LISTING_NAME = "import.json"
 
 #: What the press tells the person, since the browser's question is unexpected the first time.
-BROWSER_ASKS = "The browser may ask whether WebVerse may reach this computer: allow it once."
+BROWSER_ASKS = "The browser may ask whether the page may reach devices on your local network: that is this computer handing it the file. Allow it once."
 
 
 def validate_open_inputs(viewer_url, blend_path):
     """Why the button is off, or None when WebVerse can open this file."""
     viewer = (viewer_url or "").strip()
     if not viewer:
-        return "Set the Open in WebVerse Address in the add-on preferences: where WebVerse runs."
+        return "Set the WebVerse Address in the add-on preferences: where WebVerse runs."
     if not viewer.lower().startswith(("http://", "https://")):
-        return "The Open in WebVerse Address must start with http:// or https://."
+        return "The WebVerse Address must start with http:// or https://."
     if not (blend_path or "").strip():
         return "Save the .blend first: WebVerse opens the saved file."
     return None

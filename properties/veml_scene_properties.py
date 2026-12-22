@@ -1,5 +1,5 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 #
 
@@ -160,46 +160,47 @@ class VEMLSceneProperties(bpy.types.PropertyGroup):
 
     # Save as My World
     deploy_dir: StringProperty(
-        name="Deploy Directory",
-        description="Serving location veml-ingest --deploy updates atomically",
+        name="World Folder",
+        description=(
+            "Folder the world is written to: index.veml and its assets. Leave empty "
+            "to write it beside the .blend, in a folder named for it"
+        ),
         default="",
         subtype='DIR_PATH',
     )
 
     deploy_title: StringProperty(
-        name="Deploy Title",
-        description="World title passed to veml-ingest --title (default: the file stem, matching ingest)",
+        name="World Title",
+        description="The world's title. Leave empty to use the .blend file's name",
         default="",
     )
 
     no_lookdev_sky: BoolProperty(
         name="Ignore Viewport Sky",
         description=(
-            "Do not ship Blender's Material Preview environment as this world's "
-            "sky. That HDRI (forest.exr unless you changed it) is never saved in "
+            "Do not use Blender's Material Preview environment as this world's "
+            "sky. That picture (forest.exr unless you changed it) is never saved in "
             "the .blend. Ticked by default: the world gets the sky you set in the "
-            "scene's World, not the preview. Untick to ship the preview HDRI, which "
-            "is what your glass and metal reflect while you work"
+            "scene's World, not the preview. Untick to carry the preview "
+            "environment, which is what your glass and metal reflect while you work"
         ),
-        # Ignored unless asked: the preview HDRI is a working aid, not the
-        # world's sky.
         default=True,
     )
 
-    # Publishing — the button uploads the deployed folder and
-    # hands back a link. The endpoint is per-scene rather than a preference
-    # because a .blend may well belong to a different service than the last
-    # one did; the token is NOT here, it is a credential (addon preferences).
+    # Publishing is optional and per scene: a .blend may belong at a
+    # different address than the last one did. The token is a credential and
+    # lives in the add-on preferences, not here.
     publish_endpoint: StringProperty(
         name="Publish To",
         description=(
-            "Publish service the world is uploaded to, e.g. https://worlds.example. "
-            "Leave empty to write the world locally and go no further"
+            "Optional. The address of a publish service the world's files are "
+            "uploaded to when you press the button, e.g. https://worlds.example: "
+            "your own server or any other. Leave empty to write the world to "
+            "its folder and upload nothing"
         ),
-        # A packaged build can arrive pointing somewhere, so a first press
-        # needs nothing typed. An unpackaged one is empty, which is
-        # the self-hosting default. See properties/site_defaults.py.
-        default=site_defaults.default_publish_endpoint(),
+        # Empty in every build: the first press writes a folder and contacts
+        # nobody. A build's own address is offered by a button beside it.
+        default="",
     )
 
     restricted: BoolProperty(
@@ -227,9 +228,9 @@ class VEMLSceneProperties(bpy.types.PropertyGroup):
     open_after_publish: BoolProperty(
         name="Open When Published",
         description=(
-            "Open the world in the viewer as soon as it publishes, instead of "
-            "leaving the address in the status bar to copy. Untick to just get "
-            "the link"
+            "Open the world's address in your web browser as soon as it "
+            "publishes, instead of leaving the address in the status bar to "
+            "copy. Untick to just get the link"
         ),
         # On, because "press the button and be in your world" is the point.
         # Nothing opens for a local deploy - there is no address -

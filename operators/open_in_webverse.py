@@ -1,5 +1,5 @@
 # Copyright (c) 2019-2026 Five Squared Interactive
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 #
 # "Open in WebVerse": one press that saves the file and opens it in the
@@ -10,8 +10,9 @@
 
 import bpy
 
+from .. import addon
+from ..properties import net
 from ..properties import open_in_webverse as share
-from ..properties.addon_preferences import ADDON_PACKAGE
 
 _server = None
 
@@ -38,11 +39,22 @@ def _open_url(address):
 
 def _import_viewer_url(context):
     """Where the file opens: the Open in WebVerse address a packaged build fills, else the viewer a person set."""
-    entry = context.preferences.addons.get(ADDON_PACKAGE)
-    if entry is None:
+    prefs = addon.preferences(context)
+    if prefs is None:
         return ""
-    prefs = entry.preferences
     return getattr(prefs, "import_viewer_url", "") or getattr(prefs, "viewer_url", "") or ""
+
+
+def _refusal(context):
+    """Why the press cannot go ahead, or None.
+
+    The page is on the internet and reads this scene's files from this
+    computer, so the press is refused while Blender's online access is off,
+    like every other connection the add-on takes part in.
+    """
+    if not net.online():
+        return net.OFFLINE_MESSAGE
+    return share.validate_open_inputs(_import_viewer_url(context), bpy.data.filepath)
 
 
 def _image_paths():
@@ -56,14 +68,14 @@ def _image_paths():
 
 
 class VEML_OT_open_in_webverse(bpy.types.Operator):
-    """Save this file and open it in WebVerse, which converts it there"""
+    """Save this file and open your web browser on WebVerse, which reads the file from this computer and converts and optimizes it there. The browser may ask to allow access to this computer"""
     bl_idname = "veml.open_in_webverse"
-    bl_label = "Open in WebVerse"
+    bl_label = "Optimize in WebVerse (Opens Browser)"
     bl_options = {'REGISTER'}
 
     @classmethod
     def poll(cls, context):
-        error = share.validate_open_inputs(_import_viewer_url(context), bpy.data.filepath)
+        error = _refusal(context)
         if error:
             cls.poll_message_set(error)
             return False
@@ -71,7 +83,7 @@ class VEML_OT_open_in_webverse(bpy.types.Operator):
 
     def execute(self, context):
         viewer = _import_viewer_url(context)
-        error = share.validate_open_inputs(viewer, bpy.data.filepath)
+        error = _refusal(context)
         if error:
             self.report({'ERROR'}, error)
             return {'CANCELLED'}
@@ -90,7 +102,7 @@ class VEML_OT_open_in_webverse(bpy.types.Operator):
             self.report({'ERROR'}, "could not build the address to open")
             return {'CANCELLED'}
         _open_url(address)
-        note = "Opening in WebVerse. " + share.BROWSER_ASKS
+        note = "Opening WebVerse in your browser. " + share.BROWSER_ASKS
         if skipped:
             note += " %d image(s) share a name with another and were left out." % len(skipped)
         self.report({'INFO'}, note)
